@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -59,6 +60,10 @@ type Config struct {
 	// EnableAdmin gates the destructive OS, service, update, and user-management
 	// tools behind MOONRAKER_ENABLE_ADMIN.
 	EnableAdmin bool
+	// UploadDirs lists directories a files_upload local_path read may access,
+	// loaded from the comma-separated MOONRAKER_UPLOAD_DIRS; empty disables
+	// server-side file reads.
+	UploadDirs []string
 	// UserAgent overrides the default User-Agent.
 	UserAgent string
 	// Proxy is an optional HTTP/SOCKS5 proxy URL.
@@ -82,6 +87,7 @@ func Load() (*Config, error) {
 		Password:    os.Getenv("MOONRAKER_PASSWORD"),
 		TokenFile:   resolveTokenFile(os.LookupEnv("MOONRAKER_TOKEN_FILE")),
 		EnableAdmin: envBool("MOONRAKER_ENABLE_ADMIN"),
+		UploadDirs:  envList("MOONRAKER_UPLOAD_DIRS"),
 		UserAgent:   envOrDefault("MOONRAKER_USER_AGENT", defaultUserAgent),
 		Proxy:       os.Getenv("MOONRAKER_PROXY"),
 		HTTPPort:    os.Getenv("MCP_HTTP_PORT"),
@@ -136,6 +142,18 @@ func envBool(key string) bool {
 	}
 
 	return parsed
+}
+
+// envList reads a comma-separated list value, keeping non-empty entries only.
+func envList(key string) []string {
+	entries := []string{}
+	for _, item := range strings.Split(os.Getenv(key), ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			entries = append(entries, trimmed)
+		}
+	}
+
+	return entries
 }
 
 // resolveTokenFile returns the token cache path. When MOONRAKER_TOKEN_FILE is

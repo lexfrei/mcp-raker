@@ -2,6 +2,8 @@ package tools_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -113,6 +115,77 @@ func TestFilesUpload(t *testing.T) {
 
 	if mock.lastUpload.Root != "gcodes" || mock.lastUpload.Filename != "part.gcode" || !mock.lastUpload.StartPrint {
 		t.Errorf("upload opts = %+v, want gcodes/part.gcode start_print", mock.lastUpload)
+	}
+}
+
+func TestFilesUpload_LocalPath(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "big.gcode")
+	writeErr := os.WriteFile(file, []byte(gcodeG28), 0o600)
+	if writeErr != nil {
+		t.Fatalf("write fixture: %v", writeErr)
+	}
+
+	mock := &mockAPI{result: okJSON}
+	params := tools.FilesUploadParams{Filename: "part.gcode", LocalPath: file}
+
+	_, _, err := tools.NewFilesUploadHandler(mock, dir)(t.Context(), nil, params)
+	if err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+
+	if mock.lastMethod != methodUpload || mock.lastUpload == nil {
+		t.Fatalf("upload not invoked: method=%s", mock.lastMethod)
+	}
+
+	if string(mock.lastUpload.Content) != gcodeG28 {
+		t.Errorf("content = %q, want %q", mock.lastUpload.Content, gcodeG28)
+	}
+}
+
+func TestFilesUpload_LocalPathDisabled(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := tools.NewFilesUploadHandler(&mockAPI{})(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "part.gcode", LocalPath: "/tmp/part.gcode"})
+	if !errors.Is(err, tools.ErrLocalUploadDisabled) {
+		t.Errorf("err = %v, want ErrLocalUploadDisabled", err)
+	}
+}
+
+func TestFilesUpload_LocalPathOutside(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "part.gcode")
+	if writeErr := os.WriteFile(file, []byte(gcodeG28), 0o600); writeErr != nil {
+		t.Fatalf("write fixture: %v", writeErr)
+	}
+
+	// Same file addressed through a parent of the allowed directory.
+	outside := filepath.Join(dir, "..", "escape.gcode")
+
+	mock := &mockAPI{result: okJSON}
+	_, _, err := tools.NewFilesUploadHandler(mock, dir)(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "escape.gcode", LocalPath: outside})
+	if !errors.Is(err, tools.ErrLocalUploadOutside) {
+		t.Errorf("err = %v, want ErrLocalUploadOutside", err)
+	}
+
+	if mock.lastUpload != nil {
+		t.Error("upload must not run for a path outside the allowed dirs")
+	}
+}
+
+func TestFilesUpload_LocalPathConflict(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := tools.NewFilesUploadHandler(&mockAPI{})(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "part.gcode", Content: gcodeG28, LocalPath: "/tmp/part.gcode"})
+	if !errors.Is(err, tools.ErrMutuallyExclusive) {
+		t.Errorf("err = %v, want ErrMutuallyExclusive", err)
 	}
 }
 

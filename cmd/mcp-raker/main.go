@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -154,10 +155,10 @@ func run(logger *slog.Logger) error {
 			Name:    serverName,
 			Version: version + "+" + revision,
 		},
-		newServerOptions(logger, cfg.EnableAdmin),
+		newServerOptions(logger, cfg.EnableAdmin, cfg.UploadDirs),
 	)
 
-	registerTools(server, client, cfg.EnableAdmin)
+	registerTools(server, client, cfg.EnableAdmin, cfg.UploadDirs)
 
 	logger.Info("starting server",
 		slog.String("url", cfg.URL),
@@ -169,7 +170,7 @@ func run(logger *slog.Logger) error {
 
 // newServerOptions wires the shared logger into the MCP server and describes the
 // available tools and configuration surfaced to clients.
-func newServerOptions(logger *slog.Logger, enableAdmin bool) *mcp.ServerOptions {
+func newServerOptions(logger *slog.Logger, enableAdmin bool, uploadDirs []string) *mcp.ServerOptions {
 	instructions := "MCP server for Moonraker, the API server for Klipper 3D printers. Monitor and " +
 		"control the printer: query status and temperatures, start/pause/resume/cancel prints, run " +
 		"G-code, browse and manage gcode files, inspect print history and the job queue, control power " +
@@ -185,6 +186,11 @@ func newServerOptions(logger *slog.Logger, enableAdmin bool) *mcp.ServerOptions 
 			"MOONRAKER_ENABLE_ADMIN=true to enable them."
 	}
 
+	if len(uploadDirs) > 0 {
+		instructions += " Server-side file reads for files_upload local_path are enabled under: " +
+			strings.Join(uploadDirs, ", ") + "."
+	}
+
 	return &mcp.ServerOptions{
 		Instructions: instructions,
 		Logger:       logger,
@@ -193,8 +199,8 @@ func newServerOptions(logger *slog.Logger, enableAdmin bool) *mcp.ServerOptions 
 
 // registerTools registers the always-available tools, plus the destructive
 // admin tools when MOONRAKER_ENABLE_ADMIN is set.
-func registerTools(server *mcp.Server, api moonraker.API, enableAdmin bool) {
-	registerCoreTools(server, api)
+func registerTools(server *mcp.Server, api moonraker.API, enableAdmin bool, uploadDirs []string) {
+	registerCoreTools(server, api, uploadDirs)
 
 	if enableAdmin {
 		registerAdminTools(server, api)
@@ -202,7 +208,7 @@ func registerTools(server *mcp.Server, api moonraker.API, enableAdmin bool) {
 }
 
 // registerCoreTools registers the monitoring and everyday-control tools.
-func registerCoreTools(server *mcp.Server, api moonraker.API) {
+func registerCoreTools(server *mcp.Server, api moonraker.API, uploadDirs []string) {
 	mcp.AddTool(server, tools.MCPVersionTool(), tools.NewMCPVersionHandler(version, revision, runtime.Version()))
 
 	// Server and printer status.
@@ -259,7 +265,7 @@ func registerCoreTools(server *mcp.Server, api moonraker.API) {
 	mcp.AddTool(server, tools.FilesCopyTool(), tools.NewFilesCopyHandler(api))
 	mcp.AddTool(server, tools.FilesZipTool(), tools.NewFilesZipHandler(api))
 	mcp.AddTool(server, tools.FilesDownloadTool(), tools.NewFilesDownloadHandler(api))
-	mcp.AddTool(server, tools.FilesUploadTool(), tools.NewFilesUploadHandler(api))
+	mcp.AddTool(server, tools.FilesUploadTool(), tools.NewFilesUploadHandler(api, uploadDirs...))
 	mcp.AddTool(server, tools.FilesDeleteTool(), tools.NewFilesDeleteHandler(api))
 
 	// History and job queue.

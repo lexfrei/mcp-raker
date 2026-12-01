@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,8 @@ func clearEnv(t *testing.T) {
 		"MOONRAKER_URL", "MOONRAKER_API_KEY", "MOONRAKER_TOKEN",
 		"MOONRAKER_USERNAME", "MOONRAKER_PASSWORD", "MOONRAKER_TOKEN_FILE",
 		"MOONRAKER_ENABLE_ADMIN", "MOONRAKER_USER_AGENT", "MOONRAKER_PROXY",
-		"MOONRAKER_TIMEOUT", "MCP_HTTP_PORT", "MCP_HTTP_HOST", "MCP_HTTP_TOKEN",
+		"MOONRAKER_UPLOAD_DIRS", "MOONRAKER_TIMEOUT",
+		"MCP_HTTP_PORT", "MCP_HTTP_HOST", "MCP_HTTP_TOKEN",
 	} {
 		t.Setenv(key, "")
 	}
@@ -205,6 +207,34 @@ func TestLoad_TokenFileExplicitEmptyDisablesCache(t *testing.T) {
 
 	if cfg.TokenFile != "" {
 		t.Errorf("TokenFile = %q, want empty (explicit empty disables the cache)", cfg.TokenFile)
+	}
+}
+
+func TestLoad_UploadDirs(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("MOONRAKER_UPLOAD_DIRS", " /gcodes-src, /photos ,,")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	want := []string{"/gcodes-src", "/photos"}
+	if !slices.Equal(cfg.UploadDirs, want) {
+		t.Errorf("UploadDirs = %q, want %q", cfg.UploadDirs, want)
+	}
+}
+
+func TestLoad_UploadDirsUnsetIsEmpty(t *testing.T) {
+	clearEnv(t)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if len(cfg.UploadDirs) != 0 {
+		t.Errorf("UploadDirs = %q, want empty", cfg.UploadDirs)
 	}
 }
 

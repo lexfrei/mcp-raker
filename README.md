@@ -31,6 +31,8 @@ Always available:
 
 `moonraker_spoolman_proxy` forwards an arbitrary method, path, and body to the configured Spoolman server, so it can perform writes and deletes there; it is marked destructive and is scoped to the Spoolman host Moonraker is configured with.
 
+`moonraker_files_upload` takes file contents inline as `content`. For large files (sliced gcode easily reaches several MB, which does not fit a tool call), pass `local_path` instead: the server reads the file from its own filesystem and streams it. The read is opt-in — the path must be a regular file under one of the comma-separated `MOONRAKER_UPLOAD_DIRS` entries (mount the directory into the container with `-v` when deploying), otherwise the call is rejected.
+
 Admin (require `MOONRAKER_ENABLE_ADMIN=true`):
 
 - OS shutdown and reboot, systemd service control, sudo password.
@@ -71,6 +73,7 @@ All configuration is read from environment variables.
 | `MOONRAKER_USERNAME` / `MOONRAKER_PASSWORD` | Credentials for JWT login | — |
 | `MOONRAKER_TOKEN_FILE` | Path to cache the session token | `~/.mcp-raker/token.json` |
 | `MOONRAKER_ENABLE_ADMIN` | Enable destructive admin tools | `false` |
+| `MOONRAKER_UPLOAD_DIRS` | Comma-separated directories `files_upload` may read files from via `local_path` | — |
 | `MOONRAKER_USER_AGENT` | HTTP User-Agent | `mcp-raker` |
 | `MOONRAKER_PROXY` | HTTP/SOCKS5 proxy URL | — |
 | `MOONRAKER_TIMEOUT` | Per-request timeout (Go duration) | `30s` |

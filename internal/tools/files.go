@@ -3,9 +3,12 @@ package tools
 import (
 	"context"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cockroachdb/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lexfrei/mcp-raker/internal/moonraker"
@@ -443,7 +446,8 @@ type FilesUploadParams struct {
 	Root       string `json:"root,omitempty"        jsonschema:"File-manager root to upload into, e.g. 'gcodes' (default)"`
 	Path       string `json:"path,omitempty"        jsonschema:"Optional subdirectory within the root"`
 	Filename   string `json:"filename"              jsonschema:"Name to store the uploaded file under, e.g. 'part.gcode'"`
-	Content    string `json:"content"               jsonschema:"The full text content of the file to upload; pass an empty string to upload an empty file"`
+	Content    string `json:"content,omitempty"     jsonschema:"The full text content of the file to upload; pass an empty string to upload an empty file; leave empty when local_path is set"`
+	LocalPath  string `json:"local_path,omitempty"  jsonschema:"Server-side filesystem path to read the file from instead of inline content (use for large gcode files that do not fit a tool call); only allowed when MOONRAKER_UPLOAD_DIRS is set and the path is under one of its entries"`
 	StartPrint bool   `json:"start_print,omitempty" jsonschema:"When true, start printing the file immediately after upload"`
 }
 
@@ -457,23 +461,74 @@ func FilesUploadTool() *mcp.Tool {
 }
 
 // NewFilesUploadHandler creates the handler for moonraker_files_upload.
-func NewFilesUploadHandler(api moonraker.API) mcp.ToolHandlerFor[FilesUploadParams, map[string]any] {
+// localDirs lists the server-side directories a local_path upload may read
+// from (MOONRAKER_UPLOAD_DIRS); the capability is disabled when it is empty.
+func NewFilesUploadHandler(api moonraker.API, localDirs ...string) mcp.ToolHandlerFor[FilesUploadParams, map[string]any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, params FilesUploadParams) (*mcp.CallToolResult, map[string]any, error) {
 		valErr := requireString(paramFilename, params.Filename)
 		if valErr != nil {
 			return nil, map[string]any{}, valErr
 		}
 
+		content := []byte(params.Content)
+		if params.LocalPath != "" {
+			if len(content) > 0 {
+				return nil, map[string]any{}, validationErr(errors.Wrap(ErrMutuallyExclusive, "content and local_path"))
+			}
+
+			data, localErr := resolveLocalUpload(localDirs, params.LocalPath)
+			if localErr != nil {
+				return nil, map[string]any{}, localErr
+			}
+			content = data
+		}
+
 		out, err := decodeResult(api.Upload(ctx, &moonraker.UploadOptions{
 			Root:       rootOrDefault(params.Root),
 			Path:       params.Path,
 			Filename:   params.Filename,
-			Content:    []byte(params.Content),
+			Content:    content,
 			StartPrint: params.StartPrint,
 		}))
 
 		return nil, out, err
 	}
+}
+
+// resolveLocalUpload reads a server-side file for a local_path upload. The
+// read capability is opt-in: the path must resolve to a regular file under
+// one of the configured directories, so callers can only push files that
+// were explicitly mounted or shared with the mcp-raker process.
+func resolveLocalUpload(dirs []string, raw string) ([]byte, error) {
+	if len(dirs) == 0 {
+		return nil, validationErr(ErrLocalUploadDisabled)
+	}
+
+	clean := filepath.Clean(raw)
+	for _, dir := range dirs {
+		rel, err := filepath.Rel(filepath.Clean(dir), clean)
+		if err != nil || rel == "." || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue
+		}
+
+		info, statErr := os.Stat(clean)
+		if statErr != nil {
+			return nil, validationErr(errors.Wrap(ErrLocalUploadRead, statErr.Error()))
+		}
+		if !info.Mode().IsRegular() {
+			return nil, validationErr(errors.Wrapf(ErrLocalUploadRead, "%s is not a regular file", clean))
+		}
+
+		data, readErr := os.ReadFile(clean)
+		if readErr != nil {
+			return nil, validationErr(errors.Wrap(ErrLocalUploadRead, readErr.Error()))
+		}
+
+		return data, nil
+	}
+
+	return nil, validationErr(errors.Wrapf(ErrLocalUploadOutside, "%s is not under any MOONRAKER_UPLOAD_DIRS entry", clean))
 }
 
 // FilesDeleteTool returns the definition for moonraker_files_delete.

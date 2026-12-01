@@ -32,8 +32,8 @@ func listTools(t *testing.T, enableAdmin bool) map[string]*mcp.Tool {
 		t.Fatalf("moonraker.New: %v", err)
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: "test"}, newServerOptions(testLogger(), enableAdmin))
-	registerTools(server, client, enableAdmin)
+	server := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: "test"}, newServerOptions(testLogger(), enableAdmin, nil))
+	registerTools(server, client, enableAdmin, nil)
 
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 
@@ -253,7 +253,9 @@ func TestOptionalParamsNotRequired(t *testing.T) {
 		"moonraker_history_job":  {"uid"},
 		"moonraker_gcode_script": {"script"},
 		"moonraker_db_post_item": {"namespace", "key", "value"},
-		"moonraker_files_upload": {"filename", "content"},
+		// content became optional once local_path uploads exist: exactly one of
+		// the two sources is required, filename stays genuinely required.
+		"moonraker_files_upload": {"filename"},
 		"moonraker_mqtt_publish": {"topic", "payload"},
 		"moonraker_wled_set":     {"strip"},
 		"moonraker_sensors_info": {"sensor"},

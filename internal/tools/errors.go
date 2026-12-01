@@ -19,6 +19,18 @@ var ErrMutuallyExclusive = errors.New("parameters are mutually exclusive")
 // ErrOutOfRange indicates a numeric parameter fell outside its allowed range.
 var ErrOutOfRange = errors.New("parameter out of range")
 
+// ErrLocalUploadDisabled indicates a local_path upload was requested while
+// MOONRAKER_UPLOAD_DIRS is not configured.
+var ErrLocalUploadDisabled = errors.New("local_path uploads are disabled; set MOONRAKER_UPLOAD_DIRS")
+
+// ErrLocalUploadRead indicates the server could not read the requested
+// local_path file.
+var ErrLocalUploadRead = errors.New("cannot read local_path file")
+
+// ErrLocalUploadOutside indicates a local_path file exists outside every
+// MOONRAKER_UPLOAD_DIRS entry.
+var ErrLocalUploadOutside = errors.New("local_path file is outside MOONRAKER_UPLOAD_DIRS")
+
 // validationErr marks an error as a validation error.
 func validationErr(err error) error {
 	//nolint:wrapcheck // Mark adds a sentinel category; the caller supplies the message.
