@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"net/url"
+	"os"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cockroachdb/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lexfrei/mcp-raker/internal/moonraker"
@@ -443,7 +445,8 @@ type FilesUploadParams struct {
 	Root       string `json:"root,omitempty"        jsonschema:"File-manager root to upload into, e.g. 'gcodes' (default)"`
 	Path       string `json:"path,omitempty"        jsonschema:"Optional subdirectory within the root"`
 	Filename   string `json:"filename"              jsonschema:"Name to store the uploaded file under, e.g. 'part.gcode'"`
-	Content    string `json:"content"               jsonschema:"The full text content of the file to upload; pass an empty string to upload an empty file"`
+	Content    string `json:"content,omitempty"     jsonschema:"The full text content of the file to upload; either content or file_path is required"`
+	FilePath   string `json:"file_path,omitempty"   jsonschema:"Server-local path to read the file from instead of content, e.g. /fetch/part.gcode (a directory the operator volume-mounted into the container). Mutually exclusive with content"`
 	StartPrint bool   `json:"start_print,omitempty" jsonschema:"When true, start printing the file immediately after upload"`
 }
 
@@ -464,11 +467,28 @@ func NewFilesUploadHandler(api moonraker.API) mcp.ToolHandlerFor[FilesUploadPara
 			return nil, map[string]any{}, valErr
 		}
 
+		if params.Content != "" && params.FilePath != "" {
+			return nil, map[string]any{}, mutuallyExclusive("content", "file_path")
+		}
+
+		content := []byte(params.Content)
+		if params.Content == "" && params.FilePath == "" {
+			return nil, map[string]any{}, requireString("content", "")
+		}
+
+		if params.FilePath != "" {
+			local, readErr := os.ReadFile(params.FilePath)
+			if readErr != nil {
+				return nil, map[string]any{}, validationErr(errors.Wrapf(readErr, "read file_path"))
+			}
+			content = local
+		}
+
 		out, err := decodeResult(api.Upload(ctx, &moonraker.UploadOptions{
 			Root:       rootOrDefault(params.Root),
 			Path:       params.Path,
 			Filename:   params.Filename,
-			Content:    []byte(params.Content),
+			Content:    content,
 			StartPrint: params.StartPrint,
 		}))
 
