@@ -2,6 +2,8 @@ package tools_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -113,6 +115,59 @@ func TestFilesUpload(t *testing.T) {
 
 	if mock.lastUpload.Root != "gcodes" || mock.lastUpload.Filename != "part.gcode" || !mock.lastUpload.StartPrint {
 		t.Errorf("upload opts = %+v, want gcodes/part.gcode start_print", mock.lastUpload)
+	}
+}
+
+func TestFilesUpload_FilePath(t *testing.T) {
+	t.Parallel()
+
+	mock := &mockAPI{result: okJSON}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "part.gcode")
+	if err := os.WriteFile(src, []byte(gcodeG28), 0o600); err != nil {
+		t.Fatalf("write temp file: %v", err)
+	}
+
+	params := tools.FilesUploadParams{Filename: "part.gcode", FilePath: src}
+	_, _, err := tools.NewFilesUploadHandler(mock)(t.Context(), nil, params)
+	if err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+
+	if mock.lastUpload == nil || string(mock.lastUpload.Content) != gcodeG28 {
+		t.Errorf("upload opts = %+v, want content read from file_path", mock.lastUpload)
+	}
+}
+
+func TestFilesUpload_FilePath_Missing(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := tools.NewFilesUploadHandler(&mockAPI{result: okJSON})(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "part.gcode", FilePath: "/nonexistent/part.gcode"})
+	if !errors.Is(err, tools.ErrValidation) {
+		t.Fatalf("err = %v, want ErrValidation", err)
+	}
+}
+
+func TestFilesUpload_ContentFilePathConflict(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := tools.NewFilesUploadHandler(&mockAPI{result: okJSON})(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "part.gcode", Content: gcodeG28, FilePath: "/tmp/part.gcode"})
+	if !errors.Is(err, tools.ErrMutuallyExclusive) {
+		t.Fatalf("err = %v, want ErrMutuallyExclusive", err)
+	}
+}
+
+func TestFilesUpload_RequiresSource(t *testing.T) {
+	t.Parallel()
+
+	// content is no longer schema-required (file_path is the alternative),
+	// so an upload with neither source is rejected in the handler.
+	_, _, err := tools.NewFilesUploadHandler(&mockAPI{result: okJSON})(t.Context(), nil,
+		tools.FilesUploadParams{Filename: "part.gcode"})
+	if !errors.Is(err, tools.ErrFieldRequired) {
+		t.Fatalf("err = %v, want ErrFieldRequired", err)
 	}
 }
 
